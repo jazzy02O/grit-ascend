@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { LogOut, ArrowUpRight, Loader2 } from 'lucide-react';
+import { LogOut, ArrowUpRight, Loader2, UserCog } from 'lucide-react';
 import { GymProvider, useGym } from './context/GymContext';
 import LandingPage from './pages/LandingPage';
 import MemberDashboard from './pages/member/MemberDashboard';
@@ -7,6 +7,14 @@ import AdminDashboard from './pages/admin/AdminDashboard';
 import AuthModal from './components/AuthModal';
 
 const VALID_VIEWS = ['public', 'member', 'admin'];
+const VALID_MEMBER_TABS = [
+  'overview',
+  'workouts',
+  'nutrition',
+  'pass',
+  'quiz',
+  'profile',
+];
 
 const parseHash = () => {
   const raw = window.location.hash.replace(/^#/, '');
@@ -68,6 +76,10 @@ function AppShell() {
     setView('public', '', true);
   };
 
+  // Safe member tab fallback (prevents blank screen on invalid hash)
+  const memberTab = VALID_MEMBER_TABS.includes(route.tab) ? route.tab : 'overview';
+  const isProfileActive = !isAdmin && route.view === 'member' && memberTab === 'profile';
+
   // Wait for auth AND profile/role before rendering so it never flashes the wrong page
   if (authLoading || (session && !profile)) {
     return (
@@ -104,9 +116,43 @@ function AppShell() {
           <div className="flex items-center gap-2">
             {isAuthenticated ? (
               <>
-                <span className="hidden font-mono text-xs text-zinc-400 md:inline">
-                  {isAdmin ? 'ADMIN' : profile?.id}
-                </span>
+                {isAdmin ? (
+                  <span className="hidden font-mono text-xs text-zinc-400 md:inline">
+                    ADMIN
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setView('member', 'profile')}
+                    title="Open Profile & Settings"
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-mono text-xs transition-colors ${
+                      isProfileActive
+                        ? 'border-red-600 bg-red-600 text-white'
+                        : 'border-zinc-800 bg-[#0D0D0F] text-zinc-300 hover:border-red-600 hover:text-white'
+                    }`}
+                  >
+                    <UserCog
+                      className={`h-3.5 w-3.5 ${
+                        isProfileActive ? 'text-white' : 'text-red-500'
+                      }`}
+                    />
+                    <span>{profile?.name ? profile.name.split(' ')[0] : profile?.id}</span>
+                    <span
+                      className={`hidden sm:inline ${
+                        isProfileActive ? 'text-red-200' : 'text-zinc-600'
+                      }`}
+                    >
+                      ·
+                    </span>
+                    <span
+                      className={`hidden sm:inline ${
+                        isProfileActive ? 'text-red-100' : 'text-zinc-400'
+                      }`}
+                    >
+                      {profile?.id}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleLogout}
@@ -155,7 +201,7 @@ function AppShell() {
           />
         ) : (
           <MemberDashboard
-            activeTab={route.tab || 'overview'}
+            activeTab={memberTab}
             onTabChange={(nextTab) => setView('member', nextTab)}
           />
         )}

@@ -3,12 +3,15 @@ import {
   Activity,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Dumbbell,
   Flame,
   History,
   Info,
   Loader2,
+  Lock,
   RefreshCw,
   RotateCcw,
   Scale,
@@ -28,7 +31,7 @@ const EXPERIENCE_OPTIONS = [
   {
     id: 'beginner',
     label: 'Beginner',
-    desc: 'Machines, bodyweight regressions & steady skill work',
+    desc: 'Floor-ready basics, bodyweight & steady skill work',
   },
   {
     id: 'intermediate',
@@ -38,7 +41,7 @@ const EXPERIENCE_OPTIONS = [
   {
     id: 'professional',
     label: 'Professional',
-    desc: 'Heavy barbells, weighted pull-ups & Olympic lifts',
+    desc: 'Heavy compound lifts, weighted pull-ups & high volume',
   },
 ];
 
@@ -115,12 +118,14 @@ function buildPlanMetrics({ goal, experience, daysPerWeek, age, sex, weightKg, h
 
   let targetCalories = tdee;
   let goalAdjustmentLabel = 'Maintenance estimate';
+  let plainFoodSummary = 'Aim to eat around maintenance with steady daily protein.';
   let safetyNote = null;
 
   if (goal === 'Lose Weight') {
     if (bmi < 18.5) {
       targetCalories = tdee;
       goalAdjustmentLabel = 'Held at maintenance (BMI < 18.5)';
+      plainFoodSummary = 'Held at a steady maintenance level so you stay fueled and healthy.';
       safetyNote =
         'Your BMI is below 18.5, so we kept calories at maintenance instead of a deficit. Consider speaking with a healthcare professional before aiming for weight loss.';
     } else {
@@ -131,12 +136,15 @@ function buildPlanMetrics({ goal, experience, daysPerWeek, age, sex, weightKg, h
         rawDeficit < floor
           ? `Gentle cut (floored at ${floor} kcal)`
           : 'Moderate deficit (~350 kcal below TDEE)';
+      plainFoodSummary = 'A gentle, sustainable drop below daily burn — no crash dieting.';
     }
   } else if (goal === 'Build Strength') {
     targetCalories = Math.round((bmr * activity.factor + 250) / 50) * 50;
     goalAdjustmentLabel = 'Lean surplus (~250 kcal above TDEE)';
+    plainFoodSummary = 'A modest boost above maintenance to support strength and recovery.';
   } else if (goal === 'Improve Stamina') {
     goalAdjustmentLabel = 'Maintenance to fuel endurance sessions';
+    plainFoodSummary = 'Steady everyday energy to support cardio and repeat sessions.';
   }
 
   const proteinMinG = Math.round(w * 1.4);
@@ -158,6 +166,7 @@ function buildPlanMetrics({ goal, experience, daysPerWeek, age, sex, weightKg, h
     activityLabel: activity.label,
     targetCalories,
     goalAdjustmentLabel,
+    plainFoodSummary,
     safetyNote,
     proteinMinG,
     proteinMaxG,
@@ -353,8 +362,10 @@ function TrendChart({ rows, metric }) {
   );
 }
 
-export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
+export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition, onOpenPass }) {
   const {
+    activeMember,
+    access,
     meals = [],
     workoutSessions = [],
     healthCheckins = [],
@@ -362,6 +373,8 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
     saveHealthCheckin,
     deleteHealthCheckin,
   } = useGym();
+
+  const canSaveHistory = access ? access.canSaveHealthHistory : true;
 
   const topRef = useRef(null);
   const initializedFromSavedRef = useRef(false);
@@ -375,17 +388,17 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
   const [heightCm, setHeightCm] = useState('172');
   const [waistCm, setWaistCm] = useState('');
 
-  const [viewMode, setViewMode] = useState('form'); // 'form' | 'result'
+  const [viewMode, setViewMode] = useState('form');
   const [activePlan, setActivePlan] = useState(null);
+  const [showDetails, setShowDetails] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusBanner, setStatusBanner] = useState(null);
   const [shuffleSeed, setShuffleSeed] = useState(0);
-  const [chartMetric, setChartMetric] = useState('weight'); // 'weight' | 'bmi'
+  const [chartMetric, setChartMetric] = useState('weight');
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
 
-  // Hydrate form and show saved plan on first load if user already has a check-in in Supabase
   useEffect(() => {
     if (initializedFromSavedRef.current || !latestHealthCheckin) return;
     initializedFromSavedRef.current = true;
@@ -401,8 +414,17 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
 
     setActivePlan(buildPlanFromSavedRow(latestHealthCheckin));
     setIsSaved(true);
+    setShowDetails(false);
     setViewMode('result');
   }, [latestHealthCheckin]);
+
+  useEffect(() => {
+    if (latestHealthCheckin) return;
+    if (activeMember?.age != null) setAge(String(activeMember.age));
+    if (activeMember?.gender === 'male' || activeMember?.gender === 'female') {
+      setSex(activeMember.gender);
+    }
+  }, [activeMember?.age, activeMember?.gender, latestHealthCheckin]);
 
   const scrollToTop = () => {
     topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -433,6 +455,7 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
 
     setActivePlan(plan);
     setIsSaved(false);
+    setShowDetails(false);
     setShuffleSeed(0);
     setViewMode('result');
     scrollToTop();
@@ -440,6 +463,18 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
 
   const handleSaveCheckin = async () => {
     if (!activePlan || !saveHealthCheckin) return;
+    if (!canSaveHistory) {
+      setStatusBanner({
+        type: 'error',
+        text: access?.isPending
+          ? 'Activate your pass at the front desk to save check-in history.'
+          : access?.isOverdue
+          ? 'Renew your pass to save new check-ins. Past history stays readable.'
+          : 'Saving check-in history & trends is included with Community (Rs. 2,000/mo) and Family (Rs. 4,500/mo) Passes.',
+      });
+      return;
+    }
+
     setStatusBanner(null);
     setSaving(true);
 
@@ -514,10 +549,20 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
     [workoutSessions]
   );
 
-  const recommendedDoneDays = useMemo(() => {
-    if (!recommendedLevel) return 0;
-    return getLevelDays(recommendedLevel.id).filter((d) => completedDayIds.has(d.id)).length;
-  }, [recommendedLevel, completedDayIds]);
+  const recommendedDays = useMemo(
+    () => (recommendedLevel ? getLevelDays(recommendedLevel.id) : []),
+    [recommendedLevel]
+  );
+
+  const recommendedDoneDays = useMemo(
+    () => recommendedDays.filter((d) => completedDayIds.has(d.id)).length,
+    [recommendedDays, completedDayIds]
+  );
+
+  const nextRecommendedDayNumber = useMemo(() => {
+    const next = recommendedDays.find((d) => !completedDayIds.has(d.id));
+    return next ? next.dayNumber : 1;
+  }, [recommendedDays, completedDayIds]);
 
   const progressDeltas = useMemo(() => {
     if (healthCheckins.length < 2) return null;
@@ -540,7 +585,9 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
     return { weightDiff, bmiDiff, waistDiff };
   }, [healthCheckins]);
 
-  const RecommendedIcon = recommendedLevel ? LEVEL_ICONS[recommendedLevel.id] || Dumbbell : Dumbbell;
+  const RecommendedIcon = recommendedLevel
+    ? LEVEL_ICONS[recommendedLevel.id] || Dumbbell
+    : Dumbbell;
 
   return (
     <div ref={topRef} className="scroll-mt-24 space-y-6">
@@ -577,10 +624,12 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-800 pb-5">
             <div>
               <div className="font-mono text-[11px] font-bold uppercase tracking-[0.18em] text-red-500">
-                Personal Health &amp; Budget Planner
+                Simple Everyday Guidance
               </div>
               <h2 className="font-display mt-1 text-3xl font-extrabold uppercase leading-none tracking-wide text-white sm:text-4xl">
-                {viewMode === 'result' && activePlan ? 'Your Health Check Snapshot' : '30-Second Health Check'}
+                {viewMode === 'result' && activePlan
+                  ? 'Your Simple Starting Plan'
+                  : '30-Second Health Check'}
               </h2>
               <p className="mt-2 text-xs text-zinc-400">
                 General fitness guidance only — not medical advice. Estimates can vary around ±10%.
@@ -608,7 +657,6 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
 
           {viewMode === 'form' || !activePlan ? (
             <form onSubmit={handleCalculate} className="mt-6 space-y-6">
-              {/* Primary Goal */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-zinc-300">
                   Primary Goal
@@ -631,7 +679,6 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
                 </div>
               </div>
 
-              {/* Experience (matches 30-day workout levels) */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-zinc-300">
                   Training Level
@@ -657,7 +704,6 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
                 </div>
               </div>
 
-              {/* Profile & Measurements */}
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-zinc-300">
@@ -787,51 +833,78 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
           ) : (
             <div className="mt-6 space-y-6">
               {/* Save Action Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-zinc-800 bg-zinc-950 p-4">
-                <div className="text-xs text-zinc-300">
-                  <span className="font-bold text-white">{activePlan.goal}</span> ·{' '}
-                  {activePlan.weightKg} kg · {activePlan.heightCm} cm · {activePlan.age}y{' '}
-                  {activePlan.sex}
-                  {activePlan.recordedAt && isSaved && (
-                    <span className="ml-2 font-mono text-[10px] text-emerald-400">
-                      (Saved{' '}
-                      {new Date(activePlan.recordedAt).toLocaleDateString([], {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                      })}
-                      )
-                    </span>
+              <div className="space-y-2.5 rounded-md border border-zinc-800 bg-zinc-950 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-zinc-300">
+                    <span className="font-bold text-white">{activePlan.goal}</span> ·{' '}
+                    {activePlan.weightKg} kg · {activePlan.heightCm} cm · {activePlan.age}y{' '}
+                    {activePlan.sex}
+                    {activePlan.recordedAt && isSaved && (
+                      <span className="ml-2 font-mono text-[10px] text-emerald-400">
+                        (Saved{' '}
+                        {new Date(activePlan.recordedAt).toLocaleDateString([], {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })}
+                        )
+                      </span>
+                    )}
+                  </div>
+
+                  {canSaveHistory ? (
+                    <button
+                      type="button"
+                      onClick={handleSaveCheckin}
+                      disabled={saving || isSaved}
+                      className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
+                        isSaved
+                          ? 'border border-emerald-700/70 bg-emerald-950/40 text-emerald-400'
+                          : 'bg-red-600 text-white hover:bg-red-500 disabled:opacity-60'
+                      }`}
+                    >
+                      {saving ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Saving...
+                        </>
+                      ) : isSaved ? (
+                        <>
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Saved to History
+                        </>
+                      ) : (
+                        <>
+                          <Scale className="h-3.5 w-3.5" />
+                          Save Check-In to History
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPass?.()}
+                      className="inline-flex items-center gap-2 rounded-md border border-amber-700/70 bg-amber-950/30 px-4 py-2 text-xs font-bold uppercase tracking-wider text-amber-200 hover:border-amber-500 hover:text-white"
+                    >
+                      <Lock className="h-3.5 w-3.5" />
+                      {access?.isPending
+                        ? 'Activate Pass to Save'
+                        : access?.isOverdue
+                        ? 'Renew Pass to Save'
+                        : 'Community / Family Feature'}
+                    </button>
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleSaveCheckin}
-                  disabled={saving || isSaved}
-                  className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
-                    isSaved
-                      ? 'border border-emerald-700/70 bg-emerald-950/40 text-emerald-400'
-                      : 'bg-red-600 text-white hover:bg-red-500 disabled:opacity-60'
-                  }`}
-                >
-                  {saving ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Saving...
-                    </>
-                  ) : isSaved ? (
-                    <>
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Saved to History
-                    </>
-                  ) : (
-                    <>
-                      <Scale className="h-3.5 w-3.5" />
-                      Save Check-In to History
-                    </>
-                  )}
-                </button>
+                {!canSaveHistory && (
+                  <p className="text-[11px] text-zinc-400">
+                    {access?.isPending
+                      ? 'Your calculator and Desi menu above work immediately. Saving check-in history & trends unlocks after activating a Community (Rs. 2,000/mo) or Family (Rs. 4,500/mo) Pass at the front desk.'
+                      : access?.isOverdue
+                      ? 'Renew your membership at the front desk to save new entries. Any previous history below stays readable.'
+                      : 'Your Student Pass includes the full calculator & Desi menu above. Saving Supabase check-in history & trend charts is included with Community (Rs. 2,000/mo) and Family (Rs. 4,500/mo) Passes.'}
+                  </p>
+                )}
               </div>
 
               {activePlan.safetyNote && (
@@ -841,92 +914,176 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
                 </div>
               )}
 
-              {/* Screening & Daily Targets Row */}
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+              {/* PLAIN-ENGLISH SUMMARY FIRST */}
+              <div className="grid gap-4 md:grid-cols-3">
                 <div className="rounded-md border border-zinc-800 bg-zinc-950 p-4">
                   <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                    BMI (Dual Scale)
+                    1 · Daily Food Estimate
                   </div>
-                  <div className="font-display mt-1 text-4xl font-extrabold leading-none tabular-nums text-white">
-                    {activePlan.bmi.toFixed(1)}
-                  </div>
-                  <div className="mt-3 space-y-1.5 text-[11px]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-400">WHO Standard</span>
-                      <span
-                        className={`rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${activePlan.whoCategory.tone}`}
-                      >
-                        {activePlan.whoCategory.label}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-400">South Asian</span>
-                      <span
-                        className={`rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${activePlan.asianCategory.tone}`}
-                      >
-                        {activePlan.asianCategory.label}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-md border border-zinc-800 bg-zinc-950 p-4">
-                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                    Waist-to-Height Ratio
-                  </div>
-                  {activePlan.whtr ? (
-                    <>
-                      <div className="font-display mt-1 text-4xl font-extrabold leading-none tabular-nums text-white">
-                        {activePlan.whtr.toFixed(2)}
-                      </div>
-                      <span
-                        className={`mt-2 inline-flex rounded-sm border px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${activePlan.whtrCategory.tone}`}
-                      >
-                        {activePlan.whtrCategory.label}
-                      </span>
-                      <p className="mt-2 text-[11px] leading-snug text-zinc-400">
-                        {activePlan.whtrCategory.note}
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <div className="font-display mt-1 text-3xl font-extrabold leading-none text-zinc-600">
-                        Not Set
-                      </div>
-                      <p className="mt-2 text-[11px] leading-snug text-zinc-500">
-                        Add your waist measurement in &ldquo;New Check-In&rdquo; to track central fat against the 0.5 rule.
-                      </p>
-                    </>
-                  )}
-                </div>
-
-                <div className="rounded-md border border-zinc-800 bg-zinc-950 p-4">
-                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                    Estimated Daily Calories
-                  </div>
-                  <div className="font-display mt-1 flex items-baseline gap-1 text-4xl font-extrabold leading-none tabular-nums text-red-500">
-                    {activePlan.targetCalories.toLocaleString()}
+                  <div className="font-display mt-1.5 flex items-baseline gap-1 text-4xl font-extrabold leading-none tabular-nums text-red-500">
+                    ~{activePlan.targetCalories.toLocaleString()}
                     <span className="font-mono text-xs font-semibold text-zinc-400">kcal</span>
                   </div>
-                  <p className="mt-2 text-[11px] text-zinc-300">{activePlan.goalAdjustmentLabel}</p>
-                  <p className="mt-1 font-mono text-[10px] text-zinc-500">
-                    BMR {activePlan.bmr} · TDEE ~{activePlan.tdee}
+                  <p className="mt-2 text-xs text-zinc-300">
+                    With roughly{' '}
+                    <strong className="text-white">
+                      {activePlan.proteinMinG}–{activePlan.proteinMaxG}g protein
+                    </strong>{' '}
+                    per day.
+                  </p>
+                  <p className="mt-1 text-[11px] leading-snug text-zinc-500">
+                    {activePlan.plainFoodSummary}
                   </p>
                 </div>
 
                 <div className="rounded-md border border-zinc-800 bg-zinc-950 p-4">
                   <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                    Daily Protein Target
+                    2 · Local Meals Budget
                   </div>
-                  <div className="font-display mt-1 flex items-baseline gap-1 text-4xl font-extrabold leading-none tabular-nums text-white">
-                    {activePlan.proteinMinG}–{activePlan.proteinMaxG}
-                    <span className="font-mono text-xs font-semibold text-zinc-400">g</span>
+                  <div className="font-display mt-1.5 text-4xl font-extrabold leading-none tabular-nums text-emerald-400">
+                    {currentCombo ? `~Rs. ${currentCombo.totalCost}` : '—'}
                   </div>
-                  <p className="mt-2 text-[11px] text-zinc-300">1.4–2.0 g per kg bodyweight</p>
-                  <p className="mt-1 font-mono text-[10px] text-zinc-500">
-                    {activePlan.daysPerWeek}x / week · {activePlan.activityLabel.split(' (')[0]}
+                  <p className="mt-2 text-xs text-zinc-300">
+                    4 everyday Pakistani home-cooked meals per day below.
+                  </p>
+                  <p className="mt-1 text-[11px] leading-snug text-zinc-500">
+                    No imported protein powders required.
                   </p>
                 </div>
+
+                <div className="rounded-md border border-zinc-800 bg-zinc-950 p-4">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                    3 · Where to Start
+                  </div>
+                  <div className="font-display mt-1.5 text-3xl font-extrabold uppercase leading-none text-white">
+                    {recommendedLevel?.title || 'Beginner'} · Day{' '}
+                    {String(nextRecommendedDayNumber).padStart(2, '0')}
+                  </div>
+                  <p className="mt-2 text-xs text-zinc-300">
+                    Train around{' '}
+                    <strong className="text-white">{activePlan.daysPerWeek}x / week</strong> at your
+                    own pace.
+                  </p>
+                  <p className="mt-1 text-[11px] leading-snug text-zinc-500">
+                    Overall screening: BMI{' '}
+                    <strong className="text-zinc-300">{activePlan.bmi.toFixed(1)}</strong> (
+                    {activePlan.asianCategory.label}, South Asian scale)
+                  </p>
+                </div>
+              </div>
+
+              {/* COLLAPSIBLE TECHNICAL BREAKDOWN */}
+              <div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950/60">
+                <button
+                  type="button"
+                  onClick={() => setShowDetails((prev) => !prev)}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-zinc-900/60"
+                >
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-wider text-zinc-200">
+                      {showDetails ? 'Hide Detailed Breakdown' : 'Show Detailed Breakdown'}
+                    </span>
+                    <span className="ml-2 font-mono text-[10px] text-zinc-500">
+                      WHO &amp; South Asian BMI · Waist-to-Height Ratio · BMR / TDEE math
+                    </span>
+                  </div>
+                  {showDetails ? (
+                    <ChevronUp className="h-4 w-4 shrink-0 text-red-500" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400" />
+                  )}
+                </button>
+
+                {showDetails && (
+                  <div className="grid gap-4 border-t border-zinc-800 p-4 md:grid-cols-2 lg:grid-cols-4">
+                    <div className="rounded-md border border-zinc-800 bg-[#0D0D0F] p-4">
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                        BMI (Dual Scale)
+                      </div>
+                      <div className="font-display mt-1 text-3xl font-extrabold leading-none tabular-nums text-white">
+                        {activePlan.bmi.toFixed(1)}
+                      </div>
+                      <div className="mt-3 space-y-1.5 text-[11px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-zinc-400">WHO Standard</span>
+                          <span
+                            className={`rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${activePlan.whoCategory.tone}`}
+                          >
+                            {activePlan.whoCategory.label}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-zinc-400">South Asian</span>
+                          <span
+                            className={`rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${activePlan.asianCategory.tone}`}
+                          >
+                            {activePlan.asianCategory.label}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-md border border-zinc-800 bg-[#0D0D0F] p-4">
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                        Waist-to-Height Ratio
+                      </div>
+                      {activePlan.whtr ? (
+                        <>
+                          <div className="font-display mt-1 text-3xl font-extrabold leading-none tabular-nums text-white">
+                            {activePlan.whtr.toFixed(2)}
+                          </div>
+                          <span
+                            className={`mt-2 inline-flex rounded-sm border px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${activePlan.whtrCategory.tone}`}
+                          >
+                            {activePlan.whtrCategory.label}
+                          </span>
+                          <p className="mt-2 text-[11px] leading-snug text-zinc-400">
+                            {activePlan.whtrCategory.note}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <div className="font-display mt-1 text-2xl font-extrabold leading-none text-zinc-600">
+                            Not Set
+                          </div>
+                          <p className="mt-2 text-[11px] leading-snug text-zinc-500">
+                            Add waist (cm) in &ldquo;New Check-In&rdquo; to compare against the 0.50 rule.
+                          </p>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="rounded-md border border-zinc-800 bg-[#0D0D0F] p-4">
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                        BMR &amp; TDEE (Mifflin–St Jeor)
+                      </div>
+                      <div className="font-display mt-1 text-3xl font-extrabold leading-none tabular-nums text-white">
+                        {activePlan.tdee.toLocaleString()}
+                      </div>
+                      <p className="mt-2 text-[11px] text-zinc-300">
+                        {activePlan.goalAdjustmentLabel}
+                      </p>
+                      <p className="mt-1 font-mono text-[10px] text-zinc-500">
+                        BMR {activePlan.bmr} kcal · {activePlan.activityLabel}
+                      </p>
+                    </div>
+
+                    <div className="rounded-md border border-zinc-800 bg-[#0D0D0F] p-4">
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                        Protein Formula (ISSN)
+                      </div>
+                      <div className="font-display mt-1 text-3xl font-extrabold leading-none tabular-nums text-white">
+                        {activePlan.proteinMinG}–{activePlan.proteinMaxG}g
+                      </div>
+                      <p className="mt-2 text-[11px] text-zinc-300">
+                        1.4–2.0 g per kg bodyweight
+                      </p>
+                      <p className="mt-1 font-mono text-[10px] text-zinc-500">
+                        Calculated at {activePlan.weightKg} kg
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Auto-Built Daily Pakistani Menu */}
@@ -1000,19 +1157,11 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
                       <span className="text-zinc-400">
                         Total:{' '}
                         <strong className="text-white">{currentCombo.totalProtein}g Protein</strong>
-                        <span className="text-zinc-500">
-                          {' '}
-                          (target {activePlan.proteinMinG}–{activePlan.proteinMaxG}g)
-                        </span>
                       </span>
                       <span className="text-zinc-400">
                         <strong className="text-white">
                           {currentCombo.totalCalories.toLocaleString()} kcal
                         </strong>
-                        <span className="text-zinc-500">
-                          {' '}
-                          (target ~{activePlan.targetCalories.toLocaleString()})
-                        </span>
                       </span>
                     </div>
                     <div className="font-bold text-emerald-400">
@@ -1022,7 +1171,7 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
                 </div>
               )}
 
-              {/* Recommended 30-Day Workout Level Card (explicit button, no forced redirect) */}
+              {/* Recommended 30-Day Workout Level Card */}
               {recommendedLevel && (
                 <div className="flex flex-col items-start justify-between gap-4 rounded-lg border border-red-600/40 bg-red-600/10 p-5 sm:flex-row sm:items-center">
                   <div className="flex items-start gap-3.5">
@@ -1097,7 +1246,10 @@ export default function OnboardingQuiz({ onSelectPlan, onOpenNutrition }) {
 
         {healthCheckins.length === 0 ? (
           <div className="mt-4 rounded-md border border-dashed border-zinc-800 px-4 py-8 text-center font-mono text-xs text-zinc-500">
-            No saved check-ins yet. Generate your plan above and click &ldquo;Save Check-In to History&rdquo; to start tracking weight, waist, and BMI.
+            No saved check-ins yet.{' '}
+            {canSaveHistory
+              ? 'Generate your plan above and click “Save Check-In to History” to start tracking weight, waist, and BMI.'
+              : 'Saving history unlocks on active Community and Family Passes.'}
           </div>
         ) : (
           <div className="mt-5 space-y-5">
