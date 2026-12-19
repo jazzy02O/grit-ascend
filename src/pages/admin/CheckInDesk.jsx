@@ -12,10 +12,10 @@ export default function CheckInDesk() {
     const q = query.trim().toLowerCase();
     const matchesQuery =
       !q ||
-      m.name.toLowerCase().includes(q) ||
-      m.id.toLowerCase().includes(q) ||
-      m.qrCodeId.toLowerCase().includes(q) ||
-      m.phone.includes(q);
+      (m.name || '').toLowerCase().includes(q) ||
+      (m.id || '').toLowerCase().includes(q) ||
+      (m.qrCodeId || '').toLowerCase().includes(q) ||
+      (m.phone || '').includes(q);
     const matchesStatus = statusFilter === 'all' || m.feeStatus === statusFilter;
     return matchesQuery && matchesStatus;
   });
@@ -149,29 +149,59 @@ export default function CheckInDesk() {
             </span>
           </div>
 
-          <ul className="mt-4 space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-            {attendanceLogs.map((log) => {
-              const member = members.find((m) => m.id === log.memberId);
-              return (
-                <li
-                  key={log.id}
-                  className="flex items-center justify-between rounded-md border border-zinc-800/80 bg-zinc-950 p-3 text-xs"
-                >
-                  <div>
-                    <div className="font-bold text-white">
-                      {member ? member.name : log.memberId}
+          {attendanceLogs.length === 0 ? (
+            <div className="mt-4 rounded-md border border-dashed border-zinc-800 px-4 py-6 text-center font-mono text-xs text-zinc-500">
+              No check-ins recorded yet.
+            </div>
+          ) : (
+            <ul className="mt-4 space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+              {attendanceLogs.map((log, idx) => {
+                const memberId = log.memberId || log.member_id || '';
+                const member = members.find((m) => m.id === memberId);
+                const displayName =
+                  log.memberName ||
+                  log.member_name ||
+                  member?.name ||
+                  memberId ||
+                  'Member';
+
+                const rawTime =
+                  log.timestamp ||
+                  log.checked_in_at ||
+                  log.created_at ||
+                  log.createdAt ||
+                  '';
+                const displayTime = rawTime
+                  ? Number.isNaN(Date.parse(rawTime))
+                    ? rawTime
+                    : new Date(rawTime).toLocaleString([], {
+                        dateStyle: 'short',
+                        timeStyle: 'short',
+                      })
+                  : '';
+
+                return (
+                  <li
+                    key={log.id || `${memberId}-${idx}`}
+                    className="flex items-center justify-between gap-3 rounded-md border border-zinc-800/80 bg-zinc-950 p-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-bold text-white">
+                        {displayName}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[10px] text-zinc-500">
+                        {memberId}
+                        {displayTime ? ` · ${displayTime}` : ''}
+                      </div>
                     </div>
-                    <div className="mt-0.5 font-mono text-[10px] text-zinc-500">
-                      {log.timestamp}
-                    </div>
-                  </div>
-                  <span className="rounded-sm border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-zinc-300">
-                    {log.slot}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+                    <span className="shrink-0 rounded-sm border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-zinc-300">
+                      {log.slot || 'EVENING'}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       </div>
     </div>

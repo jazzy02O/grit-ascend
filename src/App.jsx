@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Globe, User, Shield, LogOut, ArrowUpRight, Loader2 } from 'lucide-react';
+import { LogOut, ArrowUpRight, Loader2 } from 'lucide-react';
 import { GymProvider, useGym } from './context/GymContext';
 import LandingPage from './pages/LandingPage';
 import MemberDashboard from './pages/member/MemberDashboard';
@@ -20,12 +20,14 @@ function AppShell() {
   const [route, setRoute] = useState(parseHash);
   const [authModal, setAuthModal] = useState(null); // 'login' | 'signup' | null
 
-  const view = route.view;
-
-  const setView = (nextView, nextTab = '') => {
+  const setView = (nextView, nextTab = '', replace = false) => {
     const targetHash = nextTab ? `#${nextView}/${nextTab}` : `#${nextView}`;
     if (window.location.hash !== targetHash) {
-      window.location.hash = targetHash;
+      if (replace) {
+        window.history.replaceState(null, '', targetHash);
+      } else {
+        window.location.hash = targetHash;
+      }
     }
     setRoute({ view: nextView, tab: nextTab });
   };
@@ -36,14 +38,38 @@ function AppShell() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  // Role-based route guard & automatic redirect after login / logout
+  useEffect(() => {
+    if (authLoading) return;
+    if (session && !profile) return; // wait until profile/role loads
+
+    if (!isAuthenticated) {
+      if (route.view !== 'public') {
+        setView('public', '', true);
+      }
+      return;
+    }
+
+    if (isAdmin) {
+      if (route.view !== 'admin') {
+        setView('admin', 'impact', true);
+      }
+    } else {
+      if (route.view !== 'member') {
+        setView('member', 'overview', true);
+      }
+    }
+  }, [authLoading, session, profile, isAuthenticated, isAdmin, route.view]);
+
   const openAuth = (mode) => setAuthModal(mode);
 
   const handleLogout = async () => {
     await signOut();
-    setView('public');
+    setView('public', '', true);
   };
 
-  if (authLoading) {
+  // Wait for auth AND profile/role before rendering so it never flashes the wrong page
+  if (authLoading || (session && !profile)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#050505] text-zinc-400">
         <Loader2 className="mr-2 h-5 w-5 animate-spin text-red-500" />
@@ -60,11 +86,7 @@ function AppShell() {
       <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-[#050505]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
           {/* Brand */}
-          <button
-            type="button"
-            onClick={() => setView('public')}
-            className="flex items-center gap-2.5 text-left"
-          >
+          <div className="flex items-center gap-2.5 text-left">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-red-600 shadow-lg shadow-red-600/20">
               <ArrowUpRight className="h-5 w-5 stroke-[2.5] text-white" />
             </div>
@@ -76,53 +98,7 @@ function AppShell() {
                 Community Gym
               </div>
             </div>
-          </button>
-
-          {/* Navigation */}
-          <nav className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#0D0D0F] p-1">
-            <button
-              type="button"
-              onClick={() => setView('public')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors ${
-                view === 'public'
-                  ? 'bg-red-600 text-white'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Public Site</span>
-            </button>
-
-            {isAuthenticated && !isAdmin && (
-              <button
-                type="button"
-                onClick={() => setView('member', 'overview')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors ${
-                  view === 'member'
-                    ? 'bg-red-600 text-white'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <User className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Member App</span>
-              </button>
-            )}
-
-            {isAuthenticated && isAdmin && (
-              <button
-                type="button"
-                onClick={() => setView('admin', 'analytics')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors ${
-                  view === 'admin'
-                    ? 'bg-red-600 text-white'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Shield className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Admin Desk</span>
-              </button>
-            )}
-          </nav>
+          </div>
 
           {/* Right Auth Controls */}
           <div className="flex items-center gap-2">
@@ -164,33 +140,23 @@ function AppShell() {
 
       {/* Active View */}
       <main>
-        {view === 'member' && isAuthenticated ? (
+        {!isAuthenticated ? (
+          <LandingPage
+            onNavigate={(next) => {
+              if (next === 'member' || next === 'admin') {
+                openAuth(next === 'admin' ? 'login' : 'signup');
+              }
+            }}
+          />
+        ) : isAdmin ? (
+          <AdminDashboard
+            activeTab={route.tab || 'impact'}
+            onTabChange={(nextTab) => setView('admin', nextTab)}
+          />
+        ) : (
           <MemberDashboard
             activeTab={route.tab || 'overview'}
             onTabChange={(nextTab) => setView('member', nextTab)}
-          />
-        ) : view === 'admin' && isAuthenticated && isAdmin ? (
-          <AdminDashboard
-            activeTab={route.tab || 'analytics'}
-            onTabChange={(nextTab) => setView('admin', nextTab)}
-          />
-        ) : view === 'member' && session && !profile ? (
-          <div className="flex min-h-[60vh] items-center justify-center text-zinc-400">
-            <Loader2 className="mr-2 h-5 w-5 animate-spin text-red-500" />
-            <span className="font-mono text-xs uppercase tracking-widest">
-              Loading Member Pass...
-            </span>
-          </div>
-        ) : (
-          <LandingPage
-            onNavigate={(next) => {
-              if (!isAuthenticated && (next === 'member' || next === 'admin')) {
-                openAuth('signup');
-                return;
-              }
-              if (next === 'admin' && !isAdmin) return;
-              setView(next, next === 'member' ? 'overview' : next === 'admin' ? 'analytics' : '');
-            }}
           />
         )}
       </main>
@@ -199,7 +165,7 @@ function AppShell() {
         <AuthModal
           initialMode={authModal}
           onClose={() => setAuthModal(null)}
-          onSuccess={() => setView('member', 'overview')}
+          onSuccess={() => setAuthModal(null)}
         />
       )}
     </div>

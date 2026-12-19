@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   BarChart,
   Bar,
@@ -36,11 +35,11 @@ function ChartTooltip({ active, payload, label, suffix = '' }) {
   );
 }
 
-export default function AdminDashboard({ activeTab = 'analytics', onTabChange }) {  
-    const { members, equipment, attendanceLogs } = useGym();
-    const tab = activeTab;
-    const setTab = (nextTab) => onTabChange?.(nextTab);
-    
+export default function AdminDashboard({ activeTab = 'impact', onTabChange }) {
+  const { members, equipment, attendanceLogs } = useGym();
+  const tab = activeTab;
+  const setTab = (nextTab) => onTabChange?.(nextTab);
+
   const paidMembers = members.filter((m) => m.feeStatus === 'paid');
   const monthlyRevenue = paidMembers.reduce((sum, m) => sum + m.monthlyFee, 0);
   const avgStreak = Math.round(

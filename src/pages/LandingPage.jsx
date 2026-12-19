@@ -12,9 +12,17 @@ import {
 import { CROWD_SCHEDULE, PRICING_TIERS } from '../data/seedData';
 import { useGym } from '../context/GymContext';
 
-export default function LandingPage({ onEnterMember, onEnterAdmin }) {
+export default function LandingPage({ onNavigate, onEnterMember }) {
   const { equipment } = useGym();
   const workingCount = equipment.filter((e) => e.status === 'working').length;
+
+  const handleJoin = () => {
+    if (onNavigate) {
+      onNavigate('member');
+    } else if (onEnterMember) {
+      onEnterMember();
+    }
+  };
 
   return (
     <main className="overflow-x-clip bg-[#050505]">
@@ -53,19 +61,18 @@ export default function LandingPage({ onEnterMember, onEnterAdmin }) {
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={onEnterMember}
+                onClick={handleJoin}
                 className="inline-flex items-center gap-2 rounded-md bg-red-600 px-6 py-3 text-sm font-bold uppercase tracking-wide text-white shadow-lg shadow-red-600/25 transition-all hover:bg-red-500 active:scale-[0.98]"
               >
-                Open Member App
+                Join Now
                 <ArrowRight className="h-4 w-4" />
               </button>
-              <button
-                type="button"
-                onClick={onEnterAdmin}
+              <a
+                href="#pricing"
                 className="inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-950 px-6 py-3 text-sm font-semibold uppercase tracking-wide text-zinc-200 transition-colors hover:border-red-600 hover:text-white"
               >
-                Admin &amp; Impact
-              </button>
+                See Pricing
+              </a>
             </div>
 
             {/* Sharp Trust Metrics */}
@@ -211,7 +218,7 @@ export default function LandingPage({ onEnterMember, onEnterAdmin }) {
       </section>
 
       {/* Transparent Pricing */}
-      <section className="border-t border-zinc-800/90 bg-[#0A0A0B]">
+      <section id="pricing" className="scroll-mt-20 border-t border-zinc-800/90 bg-[#0A0A0B]">
         <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
           <div className="text-center max-w-xl mx-auto">
             <div className="font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-red-500">
@@ -269,7 +276,7 @@ export default function LandingPage({ onEnterMember, onEnterAdmin }) {
 
                 <button
                   type="button"
-                  onClick={onEnterMember}
+                  onClick={handleJoin}
                   className={`mt-7 inline-flex w-full items-center justify-center gap-2 rounded-md py-3 text-xs font-bold uppercase tracking-wider transition-colors ${
                     tier.featured
                       ? 'bg-red-600 text-white hover:bg-red-500'
@@ -277,7 +284,7 @@ export default function LandingPage({ onEnterMember, onEnterAdmin }) {
                   }`}
                 >
                   <QrCode className="h-4 w-4" />
-                  Preview Member Pass
+                  Join Now
                 </button>
               </div>
             ))}
