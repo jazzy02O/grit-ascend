@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Activity,
   Dumbbell,
@@ -10,23 +10,66 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { useGym } from '../../context/GymContext';
+import { WORKOUT_LEVELS, getLevelDays } from '../../data/workoutPrograms';
 import WorkoutPlans from './WorkoutPlans';
 import BudgetNutrition from './BudgetNutrition';
 import DigitalPass from './DigitalPass';
 import OnboardingQuiz from './OnboardingQuiz';
 
-export default function MemberDashboard({ activeTab = 'overview', onTabChange }) {  
-  const { activeMember, equipment, workouts } = useGym();
+function getAsianBmiLabel(bmi) {
+  if (bmi < 18.5) return 'Underweight';
+  if (bmi < 23) return 'Healthy (South Asian)';
+  if (bmi < 27.5) return 'Overweight (South Asian)';
+  return 'Obese (South Asian)';
+}
+
+export default function MemberDashboard({ activeTab = 'overview', onTabChange }) {
+  const {
+    activeMember,
+    equipment = [],
+    workoutSessions = [],
+    completedKeys = [],
+    latestHealthCheckin,
+  } = useGym();
+
   const tab = activeTab;
   const setTab = (nextTab) => onTabChange?.(nextTab);
-  const [selectedWorkoutId, setSelectedWorkoutId] = useState(null);
+  const [selectedLevelId, setSelectedLevelId] = useState(null);
 
   const workingEq = equipment.filter((e) => e.status === 'working').length;
   const maintenanceEq = equipment.filter((e) => e.status === 'maintenance');
-  const primaryWorkout = workouts[0];
-  const doneExercises = primaryWorkout
-    ? primaryWorkout.exercises.filter((e) => e.completed).length
-    : 0;
+
+  const completedDayIds = useMemo(
+    () => new Set(workoutSessions.map((s) => s.workout_id)),
+    [workoutSessions]
+  );
+
+  // Pick active 30-day level from Health Check, else latest logged workout, else beginner
+  const focusLevelId = useMemo(() => {
+    if (
+      latestHealthCheckin?.experience &&
+      WORKOUT_LEVELS.some((l) => l.id === latestHealthCheckin.experience)
+    ) {
+      return latestHealthCheckin.experience;
+    }
+    const latestSessionId = workoutSessions[0]?.workout_id || '';
+    const inferred = latestSessionId.split('-day-')[0];
+    if (WORKOUT_LEVELS.some((l) => l.id === inferred)) return inferred;
+    return 'beginner';
+  }, [latestHealthCheckin?.experience, workoutSessions]);
+
+  const focusLevel =
+    WORKOUT_LEVELS.find((l) => l.id === focusLevelId) || WORKOUT_LEVELS[0];
+  const focusDays = useMemo(() => getLevelDays(focusLevel.id), [focusLevel.id]);
+  const completedFocusDays = focusDays.filter((d) => completedDayIds.has(d.id)).length;
+  const nextFocusDay =
+    focusDays.find((d) => !completedDayIds.has(d.id)) || focusDays[focusDays.length - 1];
+  const nextDayCheckedCount =
+    nextFocusDay && !nextFocusDay.isRestDay
+      ? nextFocusDay.exercises.filter((ex) =>
+          completedKeys.includes(`${nextFocusDay.id}:${ex.id}`)
+        ).length
+      : 0;
 
   const tabs = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -36,10 +79,14 @@ export default function MemberDashboard({ activeTab = 'overview', onTabChange })
     { id: 'quiz', label: 'Health Check', icon: Activity },
   ];
 
-  const handleOpenRecommended = (workoutId) => {
-    setSelectedWorkoutId(workoutId);
+  const handleOpenRecommended = (levelId) => {
+    setSelectedLevelId(levelId);
     setTab('workouts');
   };
+
+  const handleConsumeInitialLevel = useCallback(() => {
+    setSelectedLevelId(null);
+  }, []);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -49,7 +96,7 @@ export default function MemberDashboard({ activeTab = 'overview', onTabChange })
           <div className="font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-red-500">
             Member Workspace · {activeMember.id}
           </div>
-          <h1 className="font-display mt-1 text-4xl font-extrabold uppercase tracking-tight text-white sm:text-5xl leading-none">
+          <h1 className="font-display mt-1 text-4xl font-extrabold uppercase leading-none tracking-tight text-white sm:text-5xl">
             Welcome back, {activeMember.name.split(' ')[0]}
           </h1>
         </div>
@@ -87,7 +134,7 @@ export default function MemberDashboard({ activeTab = 'overview', onTabChange })
                   Current Streak
                   <Flame className="h-4 w-4 text-red-500" />
                 </div>
-                <div className="font-display mt-2 text-4xl font-extrabold text-white tabular-nums leading-none">
+                <div className="font-display mt-2 text-4xl font-extrabold leading-none tabular-nums text-white">
                   {activeMember.streak} Days
                 </div>
               </div>
@@ -96,7 +143,7 @@ export default function MemberDashboard({ activeTab = 'overview', onTabChange })
                 <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
                   Total Check-Ins
                 </div>
-                <div className="font-display mt-2 text-4xl font-extrabold text-white tabular-nums leading-none">
+                <div className="font-display mt-2 text-4xl font-extrabold leading-none tabular-nums text-white">
                   {activeMember.totalVisits}
                 </div>
               </div>
@@ -122,7 +169,7 @@ export default function MemberDashboard({ activeTab = 'overview', onTabChange })
                 <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
                   Equipment Ready
                 </div>
-                <div className="font-display mt-2 text-4xl font-extrabold text-white tabular-nums leading-none">
+                <div className="font-display mt-2 text-4xl font-extrabold leading-none tabular-nums text-white">
                   {workingEq}/{equipment.length}
                 </div>
               </div>
@@ -130,24 +177,30 @@ export default function MemberDashboard({ activeTab = 'overview', onTabChange })
 
             {/* Action Cards */}
             <div className="grid gap-5 lg:grid-cols-12">
-              <div className="lg:col-span-7 overflow-hidden rounded-lg border border-zinc-800 bg-[#0D0D0F] p-6">
+              <div className="overflow-hidden rounded-lg border border-zinc-800 bg-[#0D0D0F] p-6 lg:col-span-7">
                 <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-red-500">
-                  Today&apos;s Focus
+                  Active 30-Day Program · {completedFocusDays}/30 Days Done
                 </div>
-                <h2 className="font-display mt-1 text-3xl font-extrabold uppercase text-white leading-none">
-                  {primaryWorkout.title}
+                <h2 className="font-display mt-1 text-3xl font-extrabold uppercase leading-none text-white">
+                  {focusLevel.title} — Day {nextFocusDay.dayNumber}
                 </h2>
                 <p className="mt-2 text-sm text-zinc-400">
-                  {doneExercises} of {primaryWorkout.exercises.length} exercises checked off.
-                  Keep the momentum steady — consistency beats intensity.
+                  {nextFocusDay.isRestDay ? (
+                    <>Next up: Rest &amp; Active Recovery (~{nextFocusDay.durationMin} min).</>
+                  ) : (
+                    <>
+                      Next up: <strong className="text-zinc-200">{nextFocusDay.title}</strong> (
+                      {nextDayCheckedCount}/{nextFocusDay.exercises.length} exercises checked off).
+                    </>
+                  )}
                 </p>
                 <div className="mt-5 flex flex-wrap gap-3">
                   <button
                     type="button"
-                    onClick={() => setTab('workouts')}
+                    onClick={() => handleOpenRecommended(focusLevel.id)}
                     className="inline-flex items-center gap-2 rounded-md bg-red-600 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white hover:bg-red-500"
                   >
-                    Continue Workout
+                    Open {focusLevel.title} Plan
                     <ArrowRight className="h-4 w-4" />
                   </button>
                   <button
@@ -155,12 +208,12 @@ export default function MemberDashboard({ activeTab = 'overview', onTabChange })
                     onClick={() => setTab('quiz')}
                     className="inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-950 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-200 hover:border-red-600"
                   >
-                    Take 30s Health Check
+                    {latestHealthCheckin ? 'View Health Check' : 'Take 30s Health Check'}
                   </button>
                 </div>
               </div>
 
-              <div className="lg:col-span-5 rounded-lg border border-zinc-800 bg-[#0D0D0F] p-6">
+              <div className="rounded-lg border border-zinc-800 bg-[#0D0D0F] p-6 lg:col-span-5">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-300">
                   <Wrench className="h-4 w-4 text-red-500" />
                   Live Equipment Notice
@@ -194,13 +247,81 @@ export default function MemberDashboard({ activeTab = 'overview', onTabChange })
                 </button>
               </div>
             </div>
+
+            {/* Active Health Snapshot Strip */}
+            <div className="rounded-lg border border-zinc-800 bg-[#0D0D0F] p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-widest text-red-500">
+                    <Activity className="h-3.5 w-3.5" />
+                    Latest Health Check Snapshot
+                  </div>
+                  {latestHealthCheckin ? (
+                    <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+                      <div>
+                        <div className="font-mono text-[10px] uppercase text-zinc-500">Goal</div>
+                        <div className="text-sm font-bold text-white">
+                          {latestHealthCheckin.goal}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-mono text-[10px] uppercase text-zinc-500">BMI</div>
+                        <div className="font-mono text-sm font-bold text-white">
+                          {Number(latestHealthCheckin.bmi).toFixed(1)}{' '}
+                          <span className="font-sans text-[11px] font-normal text-zinc-400">
+                            · {getAsianBmiLabel(Number(latestHealthCheckin.bmi))}
+                          </span>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-mono text-[10px] uppercase text-zinc-500">
+                          Daily Target
+                        </div>
+                        <div className="font-mono text-sm font-bold text-red-500">
+                          {Number(latestHealthCheckin.target_calories).toLocaleString()} kcal
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-mono text-[10px] uppercase text-zinc-500">Protein</div>
+                        <div className="font-mono text-sm font-bold text-white">
+                          {latestHealthCheckin.protein_min_g}–{latestHealthCheckin.protein_max_g}g
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-1.5 text-xs text-zinc-400">
+                      Run a quick health check to calculate calories, protein, BMI, and an auto-matched daily Pakistani menu saved to your account.
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setTab('quiz')}
+                  className="inline-flex shrink-0 items-center gap-2 rounded-md border border-zinc-700 bg-zinc-950 px-4 py-2 text-xs font-bold uppercase tracking-wider text-zinc-200 hover:border-red-600 hover:text-white"
+                >
+                  {latestHealthCheckin ? 'View Full Plan & History' : 'Start Health Check'}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
-        {tab === 'workouts' && <WorkoutPlans initialWorkoutId={selectedWorkoutId} />}
+        {tab === 'workouts' && (
+          <WorkoutPlans
+            initialLevelId={selectedLevelId}
+            onConsumeInitialLevel={handleConsumeInitialLevel}
+          />
+        )}
         {tab === 'nutrition' && <BudgetNutrition />}
         {tab === 'pass' && <DigitalPass />}
-        {tab === 'quiz' && <OnboardingQuiz onSelectPlan={handleOpenRecommended} />}
+        {tab === 'quiz' && (
+          <OnboardingQuiz
+            onSelectPlan={handleOpenRecommended}
+            onOpenNutrition={() => setTab('nutrition')}
+          />
+        )}
       </div>
     </div>
   );
